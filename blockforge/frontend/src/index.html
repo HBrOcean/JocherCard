@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BlockForge 积木代码工坊</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- ======== 标题栏 + 菜单 ======== -->
+  <header id="titlebar">
+    <div class="brand">
+      <span class="logo">🧩</span>
+      <span class="title">BlockForge <em>积木代码工坊</em></span>
+    </div>
+    <nav id="menubar">
+      <div class="menu" data-menu="file">
+        <button class="menu-btn">文件</button>
+        <div class="menu-list">
+          <div class="menu-item" data-action="openFolder">打开文件夹…</div>
+          <div class="menu-sep"></div>
+          <div class="menu-item" data-action="newClass">新建类…</div>
+          <div class="menu-item" data-action="newMain">新建主程序</div>
+          <div class="menu-sep"></div>
+          <div class="menu-item" data-action="save">保存 <kbd>Ctrl+S</kbd></div>
+          <div class="menu-item" data-action="saveAll">全部保存</div>
+        </div>
+      </div>
+      <div class="menu" data-menu="build">
+        <button class="menu-btn">工具</button>
+        <div class="menu-list">
+          <div class="menu-item" data-action="export">导出源码 <kbd>Ctrl+E</kbd></div>
+          <div class="menu-item" data-action="toggleMode">切换积木模式</div>
+          <div class="menu-item" data-action="togglePreview">显示/隐藏代码预览</div>
+        </div>
+      </div>
+    </nav>
+    <div id="workspace-indicator">未打开工作区</div>
+  </header>
+
+  <!-- ======== 主区: 资源管理器 | 编辑器 | 代码预览 ======== -->
+  <main id="layout">
+    <aside id="explorer">
+      <div class="explorer-head">
+        <span>资源管理器</span>
+        <span class="explorer-actions">
+          <button id="btn-open-folder" title="打开文件夹">📂</button>
+          <button id="btn-new-class" title="新建类">＋类</button>
+          <button id="btn-new-main" title="新建主程序">＋主程序</button>
+          <button id="btn-refresh" title="刷新">⟳</button>
+        </span>
+      </div>
+      <div id="file-tree"><div class="tree-empty">尚未打开文件夹</div></div>
+    </aside>
+
+    <section id="editor-area">
+      <div id="tabbar"><div class="tab-empty">打开左侧文件开始编辑</div></div>
+      <div id="tab-panels"></div>
+      <div id="welcome" class="hidden">
+        <div class="welcome-card">
+          <h1>🧩 BlockForge</h1>
+          <p>像搭积木一样写程序，导出真实的 C++ / C# / Java / Arduino 源码</p>
+          <div class="welcome-actions">
+            <button id="btn-welcome-open">📂 打开文件夹</button>
+            <button id="btn-welcome-demo">✨ 在工作区创建示例工程</button>
+          </div>
+          <p class="welcome-hint">示例工程包含：Dog 类（字段+方法）与主程序，一键导出可编译的 .h/.cpp</p>
+        </div>
+      </div>
+    </section>
+
+    <aside id="preview">
+      <div class="preview-head">
+        <span>生成的代码</span>
+        <span id="preview-target" class="preview-target">C++</span>
+      </div>
+      <div id="preview-body"><div class="preview-empty">暂无内容</div></div>
+      <div class="preview-foot">
+        <button id="btn-export" class="primary">⬇ 导出源码到工作区</button>
+      </div>
+    </aside>
+  </main>
+
+  <!-- ======== 状态栏 ======== -->
+  <footer id="statusbar">
+    <span id="status-workspace">未打开工作区</span>
+    <span class="spacer"></span>
+    <span id="status-mode">积木模式：统一积木</span>
+    <span id="status-lang">目标语言：C++ (.h/.cpp)</span>
+    <span id="status-dirty"></span>
+  </footer>
+
+  <!-- ======== 模态框: 打开文件夹 ======== -->
+  <div id="modal-backdrop" class="hidden">
+    <div id="modal">
+      <div class="modal-title">打开文件夹</div>
+      <div class="modal-path-row">
+        <input id="modal-path" type="text" spellcheck="false" />
+        <button id="modal-up">⬆ 上级</button>
+      </div>
+      <div id="modal-dirs"></div>
+      <div class="modal-actions">
+        <button id="modal-cancel">取消</button>
+        <button id="modal-ok" class="primary">打开此目录</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======== 模态框: 输入名称 ======== -->
+  <div id="prompt-backdrop" class="hidden">
+    <div id="prompt-modal">
+      <div class="modal-title" id="prompt-title">新建类</div>
+      <input id="prompt-input" type="text" spellcheck="false" />
+      <div class="prompt-error hidden" id="prompt-error"></div>
+      <div class="modal-actions">
+        <button id="prompt-cancel">取消</button>
+        <button id="prompt-ok" class="primary">确定</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="hidden"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
