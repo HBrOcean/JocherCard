@@ -1,0 +1,176 @@
+name: build
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+
+jobs:
+  # ── 1. 编译 + 无界面自检 ─────────────────────────────
+  test:
+    name: build & self-test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Cache NuGet
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj', '**/nuget.config') }}
+          restore-keys: ${{ runner.os }}-nuget-
+
+      - name: Restore
+        run: dotnet restore JocherCard/JocherCard.csproj
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install engine toolchain
+        working-directory: engine
+        run: npm ci || npm install
+
+      - name: Typecheck engine (TypeScript)
+        working-directory: engine
+        run: npx tsc --noEmit
+
+      - name: Rebuild engine bundle
+        working-directory: engine
+        run: npm run build
+
+      - name: Engine unit test (node, no .NET)
+        working-directory: engine
+        run: node test/run.mjs
+
+      - name: Build (Release)
+        run: dotnet build JocherCard/JocherCard.csproj -c Release --no-restore
+
+      - name: Self test
+        run: dotnet run --project JocherCard/JocherCard.csproj -c Release --no-build -- --selftest selftest-out
+
+      - name: Upload self-test output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: selftest-output
+          path: selftest-out/
+          if-no-files-found: ignore
+
+  # ── 1b. 用 .NET 11 SDK 再跑一遍（TFM 会自动变成 net11.0）──────────
+  # 如果 setup-dotnet 还装不到 11.0.x，这个 job 会黄而不是红，不影响打包
+  test-net11:
+    name: build & self-test (.NET 11)
+    runs-on: windows-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET 11
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '11.0.x'
+
+      - name: Show SDK
+        run: dotnet --version
+
+      - name: Build (Release, net11.0)
+        run: dotnet build JocherCard/JocherCard.csproj -c Release
+
+      - name: Self test (.NET 11)
+        run: dotnet run --project JocherCard/JocherCard.csproj -c Release --no-build -- --selftest selftest-out-net11
+
+  # ── 2. 各平台打包 ───────────────────────────────────
+  package:
+    name: package ${{ matrix.rid }}
+    needs: test
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rid: win-x64
+            artifact: JocherCard-win-x64
+          - rid: win-arm64
+            artifact: JocherCard-win-arm64
+          - rid: linux-x64
+            artifact: JocherCard-linux-x64
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Cache NuGet
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj', '**/nuget.config') }}
+          restore-keys: ${{ runner.os }}-nuget-
+
+      - name: Publish ${{ matrix.rid }}
+        shell: pwsh
+        run: |
+          dotnet publish JocherCard/JocherCard.csproj `
+            -c Release `
+            -r ${{ matrix.rid }} `
+            --self-contained true `
+            -p:PublishSingleFile=true `
+            -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:EnableCompressionInSingleFile=true `
+            -o publish/${{ matrix.rid }}
+
+      - name: Zip
+        shell: pwsh
+        run: |
+          Compress-Archive -Path publish/${{ matrix.rid }}/* -DestinationPath ${{ matrix.artifact }}.zip -Force
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.artifact }}.zip
+
+  # ── 3. 打 tag 时自动发 Release ───────────────────────
+  release:
+    name: publish release
+    needs: package
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: List files
+        shell: pwsh
+        run: Get-ChildItem dist
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.zip
+          generate_release_notes: true
+          draft: false
+          prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

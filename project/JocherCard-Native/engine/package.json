@@ -1,0 +1,16 @@
+{
+  "name": "jochercard-engine",
+  "version": "1.0.0",
+  "private": true,
+  "description": "JocherCard 的积木执行引擎（scratch-vm 风格），打包成单文件供 C# / Jint 执行",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node test/run.mjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2"
+  }
+}

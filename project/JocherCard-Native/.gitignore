@@ -1,0 +1,13 @@
+# .NET
+bin/
+obj/
+*.user
+publish/
+# 自检输出
+selftest-out/
+# Node（引擎构建工具链）
+node_modules/
+*.log
+# 系统
+.DS_Store
+Thumbs.db
