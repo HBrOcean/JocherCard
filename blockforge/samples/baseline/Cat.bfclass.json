@@ -1,0 +1,68 @@
+{
+  "forge": 1,
+  "kind": "class",
+  "name": "Cat",
+  "workspace": {
+    "blocks": {
+      "blocks": [
+        {
+          "type": "bf_class",
+          "x": 30,
+          "y": 30,
+          "fields": {
+            "NAME": "Cat"
+          },
+          "inputs": {
+            "FIELDS": {
+              "block": {
+                "type": "bf_field",
+                "fields": {
+                  "TYPE": "string",
+                  "NAME": "name"
+                },
+                "next": {
+                  "block": {
+                    "type": "bf_field",
+                    "fields": {
+                      "TYPE": "int",
+                      "NAME": "lives"
+                    }
+                  }
+                }
+              }
+            },
+            "METHODS": {
+              "block": {
+                "type": "bf_method",
+                "fields": {
+                  "RET": "void",
+                  "NAME": "meow"
+                },
+                "inputs": {
+                  "BODY": {
+                    "block": {
+                      "type": "bf_print",
+                      "fields": {
+                        "NEWLINE": true
+                      },
+                      "inputs": {
+                        "VALUE": {
+                          "shadow": {
+                            "type": "bf_str",
+                            "fields": {
+                              "TEXT": "喵~"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

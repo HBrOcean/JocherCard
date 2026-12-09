@@ -12,6 +12,21 @@ const TYPE_MAP = {
   string: 'std::string',
 };
 
+// C++ 关键字：标识符命中时追加 '_' 避让，避免生成无法编译的代码。
+const CPP_KEYWORDS = new Set([
+  'alignas', 'alignof', 'and', 'and_eq', 'asm', 'auto', 'bitand', 'bitor', 'bool', 'break',
+  'case', 'catch', 'char', 'char8_t', 'char16_t', 'char32_t', 'class', 'compl', 'const',
+  'consteval', 'constexpr', 'constinit', 'const_cast', 'continue', 'co_await', 'co_return',
+  'co_yield', 'decltype', 'default', 'delete', 'do', 'double', 'dynamic_cast', 'else', 'enum',
+  'explicit', 'export', 'extern', 'false', 'float', 'for', 'friend', 'goto', 'if', 'inline',
+  'int', 'long', 'mutable', 'namespace', 'new', 'noexcept', 'not', 'not_eq', 'nullptr',
+  'operator', 'or', 'or_eq', 'private', 'protected', 'public', 'register', 'reinterpret_cast',
+  'return', 'short', 'signed', 'sizeof', 'static', 'static_assert', 'static_cast', 'struct',
+  'switch', 'template', 'this', 'thread_local', 'throw', 'true', 'try', 'typedef', 'typeid',
+  'typename', 'union', 'unsigned', 'using', 'virtual', 'void', 'volatile', 'wchar_t', 'while',
+  'xor', 'xor_eq',
+]);
+
 function mapType(t) {
   return TYPE_MAP[t] || t || 'int';
 }
@@ -24,12 +39,15 @@ function mapRet(t) {
 
 function expr(e) {
   switch (e.kind) {
-    case 'num': {
-      const n = e.v;
-      return Number.isFinite(n) && Number.isInteger(n) ? String(n) : String(n);
-    }
+    case 'num':
+      return String(e.v);
     case 'str': {
-      const esc = String(e.v).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n');
+      const esc = String(e.v)
+        .replace(/\\/g, '\\\\')
+        .replace(/"/g, '\\"')
+        .replace(/\n/g, '\\n')
+        .replace(/\r/g, '\\r')
+        .replace(/\t/g, '\\t');
       return `"${esc}"`;
     }
     case 'bool':
@@ -51,7 +69,9 @@ function expr(e) {
 
 function ident(name) {
   const s = String(name).trim();
-  return /^[A-Za-z_]\w*$/.test(s) ? s : sanitizeIdent(s);
+  let id = /^[A-Za-z_]\w*$/.test(s) ? s : sanitizeIdent(s);
+  if (CPP_KEYWORDS.has(id)) id += '_'; // 关键字避让：int → int_
+  return id;
 }
 
 function sanitizeIdent(s) {

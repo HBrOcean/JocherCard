@@ -112,9 +112,11 @@ public final class Json {
             expect('"');
             StringBuilder sb = new StringBuilder();
             while (true) {
+                if (atEnd()) throw new IllegalArgumentException("Unterminated string at " + i);
                 char c = s.charAt(i++);
                 if (c == '"') return sb.toString();
                 if (c == '\\') {
+                    if (atEnd()) throw new IllegalArgumentException("Dangling escape at " + i);
                     char e = s.charAt(i++);
                     switch (e) {
                         case '"': sb.append('"'); break;
@@ -126,6 +128,7 @@ public final class Json {
                         case 'r': sb.append('\r'); break;
                         case 't': sb.append('\t'); break;
                         case 'u':
+                            if (i + 4 > s.length()) throw new IllegalArgumentException("Bad \\u escape at " + i);
                             sb.append((char) Integer.parseInt(s.substring(i, i + 4), 16));
                             i += 4;
                             break;

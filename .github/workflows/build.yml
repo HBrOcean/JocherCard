@@ -1,0 +1,111 @@
+name: Build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build & Test
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: blockforge
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: blockforge/frontend/package-lock.json
+
+      - name: Use public npm registry
+        working-directory: blockforge/frontend
+        run: npm config set registry https://registry.npmjs.org/
+
+      - name: Install frontend dependencies
+        working-directory: blockforge/frontend
+        run: npm ci --no-audit --no-fund
+
+      - name: Build frontend with esbuild
+        working-directory: blockforge/frontend
+        run: |
+          node node_modules/esbuild/bin/esbuild src/main.js \
+            --bundle --sourcemap --outfile=dist/app.js --log-level=info
+          cp src/index.html dist/index.html
+          cp src/style.css dist/style.css
+
+      - name: Compile Java backend
+        run: |
+          rm -rf target/classes
+          mkdir -p target/classes
+          find src/main/java -name '*.java' -print0 \
+            | xargs -0 javac --release 21 -encoding UTF-8 -d target/classes
+
+      - name: Copy web assets into classes
+        run: |
+          rm -rf target/classes/web
+          mkdir -p target/classes/web
+          cp -R frontend/dist/. target/classes/web/
+
+      - name: Package jar
+        run: |
+          mkdir -p target
+          printf 'Manifest-Version: 1.0\nMain-Class: com.blockforge.Main\n\n' > target/MANIFEST.MF
+          rm -f target/blockforge.jar
+          jar cfm target/blockforge.jar target/MANIFEST.MF -C target/classes .
+
+      - name: Run generator tests
+        working-directory: blockforge/frontend
+        run: node --test test/generator.test.mjs
+
+      - name: Upload jar
+        uses: actions/upload-artifact@v4
+        with:
+          name: blockforge-jar
+          path: blockforge/target/blockforge.jar
+          if-no-files-found: error
+
+  compile-check:
+    name: C++ Syntax Check
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: blockforge/frontend
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install g++
+        run: sudo apt-get update && sudo apt-get install -y g++
+
+      - name: Generate C++ from sample project
+        run: node test/emit-cpp.mjs "$RUNNER_TEMP/bfgen"
+
+      - name: Syntax-check generated C++
+        run: |
+          mapfile -t cpp_files < <(find "$RUNNER_TEMP/bfgen" -name '*.cpp' -type f)
+          if [ "${#cpp_files[@]}" -eq 0 ]; then
+            echo "没有生成任何 .cpp 文件"
+            exit 1
+          fi
+          for f in "${cpp_files[@]}"; do
+            echo "==> $f"
+            test -s "$f"
+            g++ -std=c++17 -fsyntax-only -I "$(dirname "$f")" "$f"
+          done

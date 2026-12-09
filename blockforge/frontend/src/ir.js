@@ -31,21 +31,33 @@
 
 const NUM0 = { kind: 'num', v: 0 };
 
+/** 容错:非数组一律视为空数组 */
+function asArray(v) {
+  return Array.isArray(v) ? v : [];
+}
+
+/** 容错:非对象一律视为空对象 */
+function asObject(v) {
+  return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+}
+
 export function projectToIr(project) {
-  const files = (project.files || []).map((f) => fileToIr(f));
+  const files = asArray(asObject(project).files).map((f) => fileToIr(f));
   return { files };
 }
 
 function fileToIr(f) {
-  const ws = f.workspaceJson && f.workspaceJson.blocks ? f.workspaceJson.blocks.blocks || [] : [];
-  if (f.kind === 'class') {
-    const classBlock = ws.find((b) => b.type === 'bf_class');
+  const src = asObject(f);
+  const blocksJson = asObject(src.workspaceJson).blocks;
+  const ws = asArray(asObject(blocksJson).blocks);
+  if (src.kind === 'class') {
+    const classBlock = ws.find((b) => b && b.type === 'bf_class');
     const fields = classBlock ? chain(inputBlock(classBlock, 'FIELDS'))
-      .filter((b) => b.type === 'bf_field')
+      .filter((b) => b && b.type === 'bf_field')
       .map((b) => ({ type: fieldStr(b, 'TYPE', 'int'), name: fieldStr(b, 'NAME', 'value') }))
       : [];
     const methods = classBlock ? chain(inputBlock(classBlock, 'METHODS'))
-      .filter((b) => b.type === 'bf_method')
+      .filter((b) => b && b.type === 'bf_method')
       .map((b) => ({
         ret: fieldStr(b, 'RET', 'void'),
         name: fieldStr(b, 'NAME', 'run'),
@@ -55,17 +67,17 @@ function fileToIr(f) {
       : [];
     return {
       kind: 'class',
-      name: f.name || (classBlock ? fieldStr(classBlock, 'NAME', '') : '') || 'Class',
-      fileName: f.fileName,
+      name: src.name || (classBlock ? fieldStr(classBlock, 'NAME', '') : '') || 'Class',
+      fileName: src.fileName,
       fields,
       methods,
     };
   }
   // main
-  const mainBlock = ws.find((b) => b.type === 'bf_main');
+  const mainBlock = ws.find((b) => b && b.type === 'bf_main');
   return {
     kind: 'main',
-    fileName: f.fileName,
+    fileName: src.fileName,
     body: mainBlock ? chain(inputBlock(mainBlock, 'BODY')).map(stmtIr).filter(Boolean) : [],
   };
 }
