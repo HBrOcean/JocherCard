@@ -24147,16 +24147,24 @@ ${b} to its parent, because: ${a}`);
 
   // src/ir.js
   var NUM0 = { kind: "num", v: 0 };
+  function asArray(v) {
+    return Array.isArray(v) ? v : [];
+  }
+  function asObject(v) {
+    return v && typeof v === "object" && !Array.isArray(v) ? v : {};
+  }
   function projectToIr(project) {
-    const files = (project.files || []).map((f) => fileToIr(f));
+    const files = asArray(asObject(project).files).map((f) => fileToIr(f));
     return { files };
   }
   function fileToIr(f) {
-    const ws = f.workspaceJson && f.workspaceJson.blocks ? f.workspaceJson.blocks.blocks || [] : [];
-    if (f.kind === "class") {
-      const classBlock = ws.find((b) => b.type === "bf_class");
-      const fields = classBlock ? chain(inputBlock(classBlock, "FIELDS")).filter((b) => b.type === "bf_field").map((b) => ({ type: fieldStr(b, "TYPE", "int"), name: fieldStr(b, "NAME", "value") })) : [];
-      const methods = classBlock ? chain(inputBlock(classBlock, "METHODS")).filter((b) => b.type === "bf_method").map((b) => ({
+    const src = asObject(f);
+    const blocksJson = asObject(src.workspaceJson).blocks;
+    const ws = asArray(asObject(blocksJson).blocks);
+    if (src.kind === "class") {
+      const classBlock = ws.find((b) => b && b.type === "bf_class");
+      const fields = classBlock ? chain(inputBlock(classBlock, "FIELDS")).filter((b) => b && b.type === "bf_field").map((b) => ({ type: fieldStr(b, "TYPE", "int"), name: fieldStr(b, "NAME", "value") })) : [];
+      const methods = classBlock ? chain(inputBlock(classBlock, "METHODS")).filter((b) => b && b.type === "bf_method").map((b) => ({
         ret: fieldStr(b, "RET", "void"),
         name: fieldStr(b, "NAME", "run"),
         params: fieldStr(b, "PARAMS", ""),
@@ -24164,16 +24172,16 @@ ${b} to its parent, because: ${a}`);
       })) : [];
       return {
         kind: "class",
-        name: f.name || (classBlock ? fieldStr(classBlock, "NAME", "") : "") || "Class",
-        fileName: f.fileName,
+        name: src.name || (classBlock ? fieldStr(classBlock, "NAME", "") : "") || "Class",
+        fileName: src.fileName,
         fields,
         methods
       };
     }
-    const mainBlock = ws.find((b) => b.type === "bf_main");
+    const mainBlock = ws.find((b) => b && b.type === "bf_main");
     return {
       kind: "main",
-      fileName: f.fileName,
+      fileName: src.fileName,
       body: mainBlock ? chain(inputBlock(mainBlock, "BODY")).map(stmtIr).filter(Boolean) : []
     };
   }
@@ -24324,6 +24332,98 @@ ${b} to its parent, because: ${a}`);
     bool: "bool",
     string: "std::string"
   };
+  var CPP_KEYWORDS = /* @__PURE__ */ new Set([
+    "alignas",
+    "alignof",
+    "and",
+    "and_eq",
+    "asm",
+    "auto",
+    "bitand",
+    "bitor",
+    "bool",
+    "break",
+    "case",
+    "catch",
+    "char",
+    "char8_t",
+    "char16_t",
+    "char32_t",
+    "class",
+    "compl",
+    "const",
+    "consteval",
+    "constexpr",
+    "constinit",
+    "const_cast",
+    "continue",
+    "co_await",
+    "co_return",
+    "co_yield",
+    "decltype",
+    "default",
+    "delete",
+    "do",
+    "double",
+    "dynamic_cast",
+    "else",
+    "enum",
+    "explicit",
+    "export",
+    "extern",
+    "false",
+    "float",
+    "for",
+    "friend",
+    "goto",
+    "if",
+    "inline",
+    "int",
+    "long",
+    "mutable",
+    "namespace",
+    "new",
+    "noexcept",
+    "not",
+    "not_eq",
+    "nullptr",
+    "operator",
+    "or",
+    "or_eq",
+    "private",
+    "protected",
+    "public",
+    "register",
+    "reinterpret_cast",
+    "return",
+    "short",
+    "signed",
+    "sizeof",
+    "static",
+    "static_assert",
+    "static_cast",
+    "struct",
+    "switch",
+    "template",
+    "this",
+    "thread_local",
+    "throw",
+    "true",
+    "try",
+    "typedef",
+    "typeid",
+    "typename",
+    "union",
+    "unsigned",
+    "using",
+    "virtual",
+    "void",
+    "volatile",
+    "wchar_t",
+    "while",
+    "xor",
+    "xor_eq"
+  ]);
   function mapType(t) {
     return TYPE_MAP[t] || t || "int";
   }
@@ -24332,12 +24432,10 @@ ${b} to its parent, because: ${a}`);
   }
   function expr(e) {
     switch (e.kind) {
-      case "num": {
-        const n = e.v;
-        return Number.isFinite(n) && Number.isInteger(n) ? String(n) : String(n);
-      }
+      case "num":
+        return String(e.v);
       case "str": {
-        const esc = String(e.v).replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n");
+        const esc = String(e.v).replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n").replace(/\r/g, "\\r").replace(/\t/g, "\\t");
         return `"${esc}"`;
       }
       case "bool":
@@ -24358,7 +24456,9 @@ ${b} to its parent, because: ${a}`);
   }
   function ident(name) {
     const s = String(name).trim();
-    return /^[A-Za-z_]\w*$/.test(s) ? s : sanitizeIdent(s);
+    let id = /^[A-Za-z_]\w*$/.test(s) ? s : sanitizeIdent(s);
+    if (CPP_KEYWORDS.has(id)) id += "_";
+    return id;
   }
   function sanitizeIdent(s) {
     let out = String(s).replace(/[^\w]/g, "_");
@@ -24499,8 +24599,1011 @@ ${b} to its parent, because: ${a}`);
     }
     // 后续可注册: cs / java / ino
   };
+
+  // src/generators/java.js
+  var TYPE_MAP2 = {
+    int: "int",
+    long: "long",
+    float: "float",
+    double: "double",
+    bool: "boolean",
+    string: "String"
+  };
+  var JAVA_KEYWORDS = /* @__PURE__ */ new Set([
+    "abstract",
+    "assert",
+    "boolean",
+    "break",
+    "byte",
+    "case",
+    "catch",
+    "char",
+    "class",
+    "const",
+    "continue",
+    "default",
+    "do",
+    "double",
+    "else",
+    "enum",
+    "extends",
+    "final",
+    "finally",
+    "float",
+    "for",
+    "goto",
+    "if",
+    "implements",
+    "import",
+    "instanceof",
+    "int",
+    "interface",
+    "long",
+    "native",
+    "new",
+    "package",
+    "private",
+    "protected",
+    "public",
+    "record",
+    "return",
+    "sealed",
+    "short",
+    "static",
+    "strictfp",
+    "super",
+    "switch",
+    "synchronized",
+    "this",
+    "throw",
+    "throws",
+    "transient",
+    "try",
+    "var",
+    "void",
+    "volatile",
+    "while",
+    "yield",
+    "true",
+    "false",
+    "null"
+  ]);
+  function mapType2(t) {
+    if (!t) return "int";
+    return TYPE_MAP2[t] || ident2(t);
+  }
+  function mapRet2(t) {
+    return t === "void" ? "void" : mapType2(t);
+  }
+  function escapeStr(v) {
+    return String(v).replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n").replace(/\r/g, "\\r").replace(/\t/g, "\\t");
+  }
+  function ident2(name) {
+    const s = String(name).trim();
+    let id = /^[A-Za-z_]\w*$/.test(s) ? s : sanitizeIdent2(s);
+    if (JAVA_KEYWORDS.has(id)) id += "_";
+    return id;
+  }
+  function sanitizeIdent2(s) {
+    let out = String(s).replace(/[^\w]/g, "_");
+    if (!out || /^[0-9]/.test(out)) out = "_" + out;
+    return out;
+  }
+  function className2(name) {
+    return ident2(name).replace(/^./, (c) => c.toUpperCase());
+  }
+  function defaultInit(t) {
+    switch (t) {
+      case "int":
+        return " = 0";
+      case "long":
+        return " = 0L";
+      case "float":
+        return " = 0.0f";
+      case "double":
+        return " = 0.0";
+      case "bool":
+        return " = false";
+      case "string":
+        return ' = ""';
+      default:
+        return " = null";
+    }
+  }
+  function expr2(e) {
+    switch (e.kind) {
+      case "num":
+        return String(e.v);
+      case "str":
+        return `"${escapeStr(e.v)}"`;
+      case "bool":
+        return e.v ? "true" : "false";
+      case "var":
+        return ident2(e.name);
+      case "bin":
+        return `(${expr2(e.a)} ${e.op} ${expr2(e.b)})`;
+      case "not":
+        return `(!${expr2(e.a)})`;
+      case "call":
+        return `${e.callee}(${e.args || ""})`;
+      case "member":
+        return `${e.obj === "this" ? "this" : ident2(e.obj)}.${ident2(e.name)}`;
+      default:
+        return "0";
+    }
+  }
+  function stmts2(list, indent) {
+    const pad = "    ".repeat(indent);
+    const out = [];
+    for (const s of list) {
+      switch (s.kind) {
+        case "declare":
+          out.push(`${pad}${mapType2(s.type)} ${ident2(s.name)}${s.init ? " = " + expr2(s.init) : defaultInit(s.type)};`);
+          break;
+        case "assign":
+          out.push(`${pad}${ident2(s.name)} ${s.op} ${expr2(s.expr)};`);
+          break;
+        case "print":
+          out.push(`${pad}System.out.${s.newline ? "println" : "print"}(${expr2(s.expr)});`);
+          break;
+        case "if":
+          out.push(`${pad}if (${expr2(s.cond)}) {`);
+          out.push(...stmts2(s.then, indent + 1));
+          if (s.else && s.else.length) {
+            out.push(`${pad}} else {`);
+            out.push(...stmts2(s.else, indent + 1));
+          }
+          out.push(`${pad}}`);
+          break;
+        case "while":
+          out.push(`${pad}while (${expr2(s.cond)}) {`);
+          out.push(...stmts2(s.body, indent + 1));
+          out.push(`${pad}}`);
+          break;
+        case "for":
+          out.push(`${pad}for (int ${ident2(s.variable)} = 0; ${ident2(s.variable)} < ${expr2(s.count)}; ${ident2(s.variable)}++) {`);
+          out.push(...stmts2(s.body, indent + 1));
+          out.push(`${pad}}`);
+          break;
+        case "break":
+          out.push(`${pad}break;`);
+          break;
+        case "continue":
+          out.push(`${pad}continue;`);
+          break;
+        case "callStmt":
+          out.push(`${pad}${s.callee}(${s.args || ""});`);
+          break;
+        case "return":
+          out.push(`${pad}return${s.expr ? " " + expr2(s.expr) : ""};`);
+          break;
+        case "comment":
+          out.push(`${pad}// ${String(s.text).replace(/\n/g, " ")}`);
+          break;
+        case "raw":
+          out.push(`${pad}${s.code}`);
+          break;
+        default:
+          break;
+      }
+    }
+    return out;
+  }
+  function generateJava(project) {
+    const ir = projectToIr(project);
+    const out = [];
+    for (const f of ir.files) {
+      if (f.kind !== "class") continue;
+      const cls = className2(f.name);
+      const lines = [];
+      lines.push(`// \u7531 BlockForge \u79EF\u6728\u4EE3\u7801\u5DE5\u574A\u751F\u6210`);
+      lines.push(`public class ${cls} {`);
+      for (const fd of f.fields) {
+        lines.push(`    public ${mapType2(fd.type)} ${ident2(fd.name)}${defaultInit(fd.type)};`);
+      }
+      if (f.fields.length) lines.push("");
+      f.methods.forEach((m, i) => {
+        lines.push(`    public ${mapRet2(m.ret)} ${ident2(m.name)}(${(m.params || "").trim()}) {`);
+        lines.push(...stmts2(m.body, 2));
+        lines.push(`    }`);
+        if (i < f.methods.length - 1) lines.push("");
+      });
+      lines.push(`}`);
+      out.push({ path: `${cls}.java`, content: lines.join("\n") + "\n" });
+    }
+    const mainFile = ir.files.find((f) => f.kind === "main");
+    if (mainFile) {
+      const lines = [];
+      lines.push(`// \u7531 BlockForge \u79EF\u6728\u4EE3\u7801\u5DE5\u574A\u751F\u6210`);
+      lines.push(`public class Main {`);
+      lines.push(`    public static void main(String[] args) {`);
+      lines.push(...stmts2(mainFile.body, 2));
+      lines.push(`    }`);
+      lines.push(`}`);
+      out.push({ path: "Main.java", content: lines.join("\n") + "\n" });
+    }
+    return out;
+  }
+
+  // src/generators/python.js
+  var PYTHON_KEYWORDS = /* @__PURE__ */ new Set([
+    "False",
+    "None",
+    "True",
+    "and",
+    "as",
+    "assert",
+    "async",
+    "await",
+    "break",
+    "class",
+    "continue",
+    "def",
+    "del",
+    "elif",
+    "else",
+    "except",
+    "finally",
+    "for",
+    "from",
+    "global",
+    "if",
+    "import",
+    "in",
+    "is",
+    "lambda",
+    "nonlocal",
+    "not",
+    "or",
+    "pass",
+    "raise",
+    "return",
+    "try",
+    "while",
+    "with",
+    "yield",
+    "match",
+    "case"
+  ]);
+  function escapeStr2(v) {
+    return String(v).replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n").replace(/\r/g, "\\r").replace(/\t/g, "\\t");
+  }
+  function ident3(name) {
+    const s = String(name).trim();
+    let id = /^[A-Za-z_]\w*$/.test(s) ? s : sanitizeIdent3(s);
+    if (PYTHON_KEYWORDS.has(id)) id += "_";
+    return id;
+  }
+  function sanitizeIdent3(s) {
+    let out = String(s).replace(/[^\w]/g, "_");
+    if (!out || /^[0-9]/.test(out)) out = "_" + out;
+    return out;
+  }
+  function className3(name) {
+    return ident3(name).replace(/^./, (c) => c.toUpperCase());
+  }
+  function defaultValue(t) {
+    switch (t) {
+      case "int":
+      case "long":
+        return "0";
+      case "float":
+      case "double":
+        return "0.0";
+      case "bool":
+        return "False";
+      case "string":
+        return '""';
+      default:
+        return "None";
+    }
+  }
+  function paramNames(params) {
+    return String(params || "").split(",").map((p) => {
+      let token = p.trim();
+      if (!token) return "";
+      const eq = token.indexOf("=");
+      if (eq >= 0) token = token.slice(0, eq).trim();
+      const m = token.match(/([A-Za-z_]\w*)\s*$/);
+      return ident3(m ? m[1] : token);
+    }).filter((n) => n && n !== "self");
+  }
+  function collectLocals(list, out) {
+    for (const s of list || []) {
+      if (!s) continue;
+      switch (s.kind) {
+        case "declare":
+          out.add(ident3(s.name));
+          break;
+        case "for":
+          out.add(ident3(s.variable));
+          collectLocals(s.body, out);
+          break;
+        case "if":
+          collectLocals(s.then, out);
+          collectLocals(s.else, out);
+          break;
+        case "while":
+          collectLocals(s.body, out);
+          break;
+        default:
+          break;
+      }
+    }
+    return out;
+  }
+  function varRef(name, ctx) {
+    const id = ident3(name);
+    if (ctx && ctx.fields.has(id) && !ctx.locals.has(id)) return `self.${id}`;
+    return id;
+  }
+  function expr3(e, ctx) {
+    switch (e.kind) {
+      case "num":
+        return String(e.v);
+      case "str":
+        return `"${escapeStr2(e.v)}"`;
+      case "bool":
+        return e.v ? "True" : "False";
+      case "var":
+        return varRef(e.name, ctx);
+      case "bin": {
+        let op = e.op;
+        if (op === "&&") op = "and";
+        else if (op === "||") op = "or";
+        return `(${expr3(e.a, ctx)} ${op} ${expr3(e.b, ctx)})`;
+      }
+      case "not":
+        return `not ${expr3(e.a, ctx)}`;
+      case "call":
+        return `${e.callee}(${e.args || ""})`;
+      case "member": {
+        const obj = e.obj === "this" ? "self" : ident3(e.obj);
+        return `${obj}.${ident3(e.name)}`;
+      }
+      default:
+        return "0";
+    }
+  }
+  function stmts3(list, indent, ctx) {
+    const pad = "    ".repeat(indent);
+    const childPad = "    ".repeat(indent + 1);
+    const out = [];
+    for (const s of list) {
+      switch (s.kind) {
+        case "declare":
+          out.push(`${pad}${ident3(s.name)} = ${s.init ? expr3(s.init, ctx) : defaultValue(s.type)}`);
+          break;
+        case "assign":
+          out.push(`${pad}${varRef(s.name, ctx)} ${s.op} ${expr3(s.expr, ctx)}`);
+          break;
+        case "print":
+          out.push(s.newline ? `${pad}print(${expr3(s.expr, ctx)})` : `${pad}print(${expr3(s.expr, ctx)}, end='')`);
+          break;
+        case "if": {
+          out.push(`${pad}if ${expr3(s.cond, ctx)}:`);
+          const thenLines = stmts3(s.then, indent + 1, ctx);
+          out.push(...thenLines.length ? thenLines : [`${childPad}pass`]);
+          if (s.else && s.else.length) {
+            out.push(`${pad}else:`);
+            const elseLines = stmts3(s.else, indent + 1, ctx);
+            out.push(...elseLines.length ? elseLines : [`${childPad}pass`]);
+          }
+          break;
+        }
+        case "while": {
+          out.push(`${pad}while ${expr3(s.cond, ctx)}:`);
+          const bodyLines = stmts3(s.body, indent + 1, ctx);
+          out.push(...bodyLines.length ? bodyLines : [`${childPad}pass`]);
+          break;
+        }
+        case "for": {
+          out.push(`${pad}for ${ident3(s.variable)} in range(${expr3(s.count, ctx)}):`);
+          const bodyLines = stmts3(s.body, indent + 1, ctx);
+          out.push(...bodyLines.length ? bodyLines : [`${childPad}pass`]);
+          break;
+        }
+        case "break":
+          out.push(`${pad}break`);
+          break;
+        case "continue":
+          out.push(`${pad}continue`);
+          break;
+        case "callStmt":
+          out.push(`${pad}${s.callee}(${s.args || ""})`);
+          break;
+        case "return":
+          out.push(`${pad}return${s.expr ? " " + expr3(s.expr, ctx) : ""}`);
+          break;
+        case "comment":
+          out.push(`${pad}# ${String(s.text).replace(/\n/g, " ")}`);
+          break;
+        case "raw":
+          out.push(`${pad}${s.code}`);
+          break;
+        default:
+          break;
+      }
+    }
+    return out;
+  }
+  function generatePython(project) {
+    const ir = projectToIr(project);
+    const out = [];
+    for (const f of ir.files) {
+      if (f.kind !== "class") continue;
+      const cls = className3(f.name);
+      const fields = new Set(f.fields.map((fd) => ident3(fd.name)));
+      const lines = [];
+      lines.push(`# \u7531 BlockForge \u79EF\u6728\u4EE3\u7801\u5DE5\u574A\u751F\u6210`);
+      lines.push("");
+      lines.push(`class ${cls}:`);
+      if (f.fields.length) {
+        lines.push(`    def __init__(self):`);
+        for (const fd of f.fields) {
+          lines.push(`        self.${ident3(fd.name)} = ${defaultValue(fd.type)}`);
+        }
+      }
+      for (const m of f.methods) {
+        const names = paramNames(m.params);
+        const locals = collectLocals(m.body, new Set(names));
+        const ctx = { fields, locals };
+        lines.push("");
+        lines.push(`    def ${ident3(m.name)}(self${names.length ? ", " + names.join(", ") : ""}):`);
+        const body = stmts3(m.body, 2, ctx);
+        lines.push(...body.length ? body : ["        pass"]);
+      }
+      if (!f.fields.length && !f.methods.length) lines.push("    pass");
+      out.push({ path: `${cls}.py`, content: lines.join("\n") + "\n" });
+    }
+    const mainFile = ir.files.find((f) => f.kind === "main");
+    if (mainFile) {
+      const lines = [];
+      lines.push(`# \u7531 BlockForge \u79EF\u6728\u4EE3\u7801\u5DE5\u574A\u751F\u6210`);
+      lines.push(...stmts3(mainFile.body, 0, null));
+      out.push({ path: "main.py", content: lines.join("\n") + "\n" });
+    }
+    return out;
+  }
+
+  // src/generators/javascript.js
+  var JS_KEYWORDS = /* @__PURE__ */ new Set([
+    "await",
+    "break",
+    "case",
+    "catch",
+    "class",
+    "const",
+    "continue",
+    "debugger",
+    "default",
+    "delete",
+    "do",
+    "else",
+    "enum",
+    "export",
+    "extends",
+    "false",
+    "finally",
+    "for",
+    "function",
+    "if",
+    "implements",
+    "import",
+    "in",
+    "instanceof",
+    "interface",
+    "let",
+    "new",
+    "null",
+    "package",
+    "private",
+    "protected",
+    "public",
+    "return",
+    "static",
+    "super",
+    "switch",
+    "this",
+    "throw",
+    "true",
+    "try",
+    "typeof",
+    "var",
+    "void",
+    "while",
+    "with",
+    "yield"
+  ]);
+  function escapeStr3(v) {
+    return String(v).replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n").replace(/\r/g, "\\r").replace(/\t/g, "\\t");
+  }
+  function ident4(name) {
+    const s = String(name).trim();
+    let id = /^[A-Za-z_]\w*$/.test(s) ? s : sanitizeIdent4(s);
+    if (JS_KEYWORDS.has(id)) id += "_";
+    return id;
+  }
+  function sanitizeIdent4(s) {
+    let out = String(s).replace(/[^\w]/g, "_");
+    if (!out || /^[0-9]/.test(out)) out = "_" + out;
+    return out;
+  }
+  function className4(name) {
+    return ident4(name).replace(/^./, (c) => c.toUpperCase());
+  }
+  function defaultValue2(t) {
+    switch (t) {
+      case "int":
+      case "long":
+        return "0";
+      case "float":
+      case "double":
+        return "0.0";
+      case "bool":
+        return "false";
+      case "string":
+        return '""';
+      default:
+        return "null";
+    }
+  }
+  function paramNames2(params) {
+    return String(params || "").split(",").map((p) => {
+      let token = p.trim();
+      if (!token) return "";
+      const eq = token.indexOf("=");
+      if (eq >= 0) token = token.slice(0, eq).trim();
+      const m = token.match(/([A-Za-z_]\w*)\s*$/);
+      return ident4(m ? m[1] : token);
+    }).filter(Boolean);
+  }
+  function collectLocals2(list, out) {
+    for (const s of list || []) {
+      if (!s) continue;
+      switch (s.kind) {
+        case "declare":
+          out.add(ident4(s.name));
+          break;
+        case "for":
+          out.add(ident4(s.variable));
+          collectLocals2(s.body, out);
+          break;
+        case "if":
+          collectLocals2(s.then, out);
+          collectLocals2(s.else, out);
+          break;
+        case "while":
+          collectLocals2(s.body, out);
+          break;
+        default:
+          break;
+      }
+    }
+    return out;
+  }
+  function varRef2(name, ctx) {
+    const id = ident4(name);
+    if (ctx && ctx.fields.has(id) && !ctx.locals.has(id)) return `this.${id}`;
+    return id;
+  }
+  function expr4(e, ctx) {
+    switch (e.kind) {
+      case "num":
+        return String(e.v);
+      case "str":
+        return `"${escapeStr3(e.v)}"`;
+      case "bool":
+        return e.v ? "true" : "false";
+      case "var":
+        return varRef2(e.name, ctx);
+      case "bin":
+        return `(${expr4(e.a, ctx)} ${e.op} ${expr4(e.b, ctx)})`;
+      case "not":
+        return `(!${expr4(e.a, ctx)})`;
+      case "call":
+        return `${e.callee}(${e.args || ""})`;
+      case "member": {
+        const obj = e.obj === "this" ? "this" : ident4(e.obj);
+        return `${obj}.${ident4(e.name)}`;
+      }
+      default:
+        return "0";
+    }
+  }
+  function stmts4(list, indent, ctx) {
+    const pad = "    ".repeat(indent);
+    const out = [];
+    for (const s of list) {
+      switch (s.kind) {
+        case "declare":
+          out.push(`${pad}let ${ident4(s.name)}${s.init ? " = " + expr4(s.init, ctx) : ""};`);
+          break;
+        case "assign":
+          out.push(`${pad}${varRef2(s.name, ctx)} ${s.op} ${expr4(s.expr, ctx)};`);
+          break;
+        case "print":
+          out.push(s.newline ? `${pad}console.log(${expr4(s.expr, ctx)});` : `${pad}process.stdout.write(String(${expr4(s.expr, ctx)}));`);
+          break;
+        case "if":
+          out.push(`${pad}if (${expr4(s.cond, ctx)}) {`);
+          out.push(...stmts4(s.then, indent + 1, ctx));
+          if (s.else && s.else.length) {
+            out.push(`${pad}} else {`);
+            out.push(...stmts4(s.else, indent + 1, ctx));
+          }
+          out.push(`${pad}}`);
+          break;
+        case "while":
+          out.push(`${pad}while (${expr4(s.cond, ctx)}) {`);
+          out.push(...stmts4(s.body, indent + 1, ctx));
+          out.push(`${pad}}`);
+          break;
+        case "for":
+          out.push(`${pad}for (let ${ident4(s.variable)} = 0; ${ident4(s.variable)} < ${expr4(s.count, ctx)}; ${ident4(s.variable)}++) {`);
+          out.push(...stmts4(s.body, indent + 1, ctx));
+          out.push(`${pad}}`);
+          break;
+        case "break":
+          out.push(`${pad}break;`);
+          break;
+        case "continue":
+          out.push(`${pad}continue;`);
+          break;
+        case "callStmt":
+          out.push(`${pad}${s.callee}(${s.args || ""});`);
+          break;
+        case "return":
+          out.push(`${pad}return${s.expr ? " " + expr4(s.expr, ctx) : ""};`);
+          break;
+        case "comment":
+          out.push(`${pad}// ${String(s.text).replace(/\n/g, " ")}`);
+          break;
+        case "raw":
+          out.push(`${pad}${s.code}`);
+          break;
+        default:
+          break;
+      }
+    }
+    return out;
+  }
+  function generateJavaScript(project) {
+    const ir = projectToIr(project);
+    const out = [];
+    for (const f of ir.files) {
+      if (f.kind !== "class") continue;
+      const cls = className4(f.name);
+      const fields = new Set(f.fields.map((fd) => ident4(fd.name)));
+      const lines = [];
+      lines.push(`// \u7531 BlockForge \u79EF\u6728\u4EE3\u7801\u5DE5\u574A\u751F\u6210`);
+      lines.push(`class ${cls} {`);
+      if (f.fields.length) {
+        lines.push(`    constructor() {`);
+        for (const fd of f.fields) {
+          lines.push(`        this.${ident4(fd.name)} = ${defaultValue2(fd.type)};`);
+        }
+        lines.push(`    }`);
+      }
+      for (const m of f.methods) {
+        const names = paramNames2(m.params);
+        const locals = collectLocals2(m.body, new Set(names));
+        const ctx = { fields, locals };
+        if (f.fields.length) lines.push("");
+        lines.push(`    ${ident4(m.name)}(${names.join(", ")}) {`);
+        lines.push(...stmts4(m.body, 2, ctx));
+        lines.push(`    }`);
+      }
+      lines.push(`}`);
+      out.push({ path: `${cls}.js`, content: lines.join("\n") + "\n" });
+    }
+    const mainFile = ir.files.find((f) => f.kind === "main");
+    if (mainFile) {
+      const lines = [];
+      lines.push(`// \u7531 BlockForge \u79EF\u6728\u4EE3\u7801\u5DE5\u574A\u751F\u6210`);
+      lines.push(...stmts4(mainFile.body, 0, null));
+      out.push({ path: "main.js", content: lines.join("\n") + "\n" });
+    }
+    return out;
+  }
+
+  // src/generators/csharp.js
+  var TYPE_MAP3 = {
+    int: "int",
+    long: "long",
+    float: "float",
+    double: "double",
+    bool: "bool",
+    string: "string"
+  };
+  var CSHARP_KEYWORDS = /* @__PURE__ */ new Set([
+    "abstract",
+    "as",
+    "base",
+    "bool",
+    "break",
+    "byte",
+    "case",
+    "catch",
+    "char",
+    "checked",
+    "class",
+    "const",
+    "continue",
+    "decimal",
+    "default",
+    "delegate",
+    "do",
+    "double",
+    "else",
+    "enum",
+    "event",
+    "explicit",
+    "extern",
+    "false",
+    "finally",
+    "fixed",
+    "float",
+    "for",
+    "foreach",
+    "goto",
+    "if",
+    "implicit",
+    "in",
+    "int",
+    "interface",
+    "internal",
+    "is",
+    "lock",
+    "long",
+    "namespace",
+    "new",
+    "null",
+    "object",
+    "operator",
+    "out",
+    "override",
+    "params",
+    "private",
+    "protected",
+    "public",
+    "readonly",
+    "ref",
+    "return",
+    "sbyte",
+    "sealed",
+    "short",
+    "sizeof",
+    "stackalloc",
+    "static",
+    "string",
+    "struct",
+    "switch",
+    "this",
+    "throw",
+    "true",
+    "try",
+    "typeof",
+    "uint",
+    "ulong",
+    "unchecked",
+    "unsafe",
+    "ushort",
+    "using",
+    "virtual",
+    "void",
+    "volatile",
+    "while",
+    "yield"
+  ]);
+  function mapType3(t) {
+    if (!t) return "int";
+    return TYPE_MAP3[t] || ident5(t);
+  }
+  function mapRet3(t) {
+    return t === "void" ? "void" : mapType3(t);
+  }
+  function escapeStr4(v) {
+    return String(v).replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n").replace(/\r/g, "\\r").replace(/\t/g, "\\t");
+  }
+  function ident5(name) {
+    const s = String(name).trim();
+    let id = /^[A-Za-z_]\w*$/.test(s) ? s : sanitizeIdent5(s);
+    if (CSHARP_KEYWORDS.has(id)) id += "_";
+    return id;
+  }
+  function sanitizeIdent5(s) {
+    let out = String(s).replace(/[^\w]/g, "_");
+    if (!out || /^[0-9]/.test(out)) out = "_" + out;
+    return out;
+  }
+  function className5(name) {
+    return ident5(name).replace(/^./, (c) => c.toUpperCase());
+  }
+  function defaultInit2(t) {
+    switch (t) {
+      case "int":
+        return " = 0";
+      case "long":
+        return " = 0L";
+      case "float":
+        return " = 0.0f";
+      case "double":
+        return " = 0.0";
+      case "bool":
+        return " = false";
+      case "string":
+        return ' = ""';
+      default:
+        return " = null";
+    }
+  }
+  function expr5(e) {
+    switch (e.kind) {
+      case "num":
+        return String(e.v);
+      case "str":
+        return `"${escapeStr4(e.v)}"`;
+      case "bool":
+        return e.v ? "true" : "false";
+      case "var":
+        return ident5(e.name);
+      case "bin":
+        return `(${expr5(e.a)} ${e.op} ${expr5(e.b)})`;
+      case "not":
+        return `(!${expr5(e.a)})`;
+      case "call":
+        return `${e.callee}(${e.args || ""})`;
+      case "member":
+        return `${e.obj === "this" ? "this" : ident5(e.obj)}.${ident5(e.name)}`;
+      default:
+        return "0";
+    }
+  }
+  function stmts5(list, indent) {
+    const pad = "    ".repeat(indent);
+    const out = [];
+    for (const s of list) {
+      switch (s.kind) {
+        case "declare":
+          out.push(`${pad}${mapType3(s.type)} ${ident5(s.name)}${s.init ? " = " + expr5(s.init) : defaultInit2(s.type)};`);
+          break;
+        case "assign":
+          out.push(`${pad}${ident5(s.name)} ${s.op} ${expr5(s.expr)};`);
+          break;
+        case "print":
+          out.push(`${pad}Console.${s.newline ? "WriteLine" : "Write"}(${expr5(s.expr)});`);
+          break;
+        case "if":
+          out.push(`${pad}if (${expr5(s.cond)})`);
+          out.push(`${pad}{`);
+          out.push(...stmts5(s.then, indent + 1));
+          if (s.else && s.else.length) {
+            out.push(`${pad}}`);
+            out.push(`${pad}else`);
+            out.push(`${pad}{`);
+            out.push(...stmts5(s.else, indent + 1));
+          }
+          out.push(`${pad}}`);
+          break;
+        case "while":
+          out.push(`${pad}while (${expr5(s.cond)})`);
+          out.push(`${pad}{`);
+          out.push(...stmts5(s.body, indent + 1));
+          out.push(`${pad}}`);
+          break;
+        case "for":
+          out.push(`${pad}for (int ${ident5(s.variable)} = 0; ${ident5(s.variable)} < ${expr5(s.count)}; ${ident5(s.variable)}++)`);
+          out.push(`${pad}{`);
+          out.push(...stmts5(s.body, indent + 1));
+          out.push(`${pad}}`);
+          break;
+        case "break":
+          out.push(`${pad}break;`);
+          break;
+        case "continue":
+          out.push(`${pad}continue;`);
+          break;
+        case "callStmt":
+          out.push(`${pad}${s.callee}(${s.args || ""});`);
+          break;
+        case "return":
+          out.push(`${pad}return${s.expr ? " " + expr5(s.expr) : ""};`);
+          break;
+        case "comment":
+          out.push(`${pad}// ${String(s.text).replace(/\n/g, " ")}`);
+          break;
+        case "raw":
+          out.push(`${pad}${s.code}`);
+          break;
+        default:
+          break;
+      }
+    }
+    return out;
+  }
+  function generateCSharp(project) {
+    const ir = projectToIr(project);
+    const out = [];
+    for (const f of ir.files) {
+      if (f.kind !== "class") continue;
+      const cls = className5(f.name);
+      const lines = [];
+      lines.push(`using System;`);
+      lines.push("");
+      lines.push(`// \u7531 BlockForge \u79EF\u6728\u4EE3\u7801\u5DE5\u574A\u751F\u6210`);
+      lines.push(`public class ${cls}`);
+      lines.push(`{`);
+      for (const fd of f.fields) {
+        lines.push(`    public ${mapType3(fd.type)} ${ident5(fd.name)}${defaultInit2(fd.type)};`);
+      }
+      if (f.fields.length) lines.push("");
+      f.methods.forEach((m, i) => {
+        lines.push(`    public ${mapRet3(m.ret)} ${ident5(m.name)}(${(m.params || "").trim()})`);
+        lines.push(`    {`);
+        lines.push(...stmts5(m.body, 2));
+        lines.push(`    }`);
+        if (i < f.methods.length - 1) lines.push("");
+      });
+      lines.push(`}`);
+      out.push({ path: `${cls}.cs`, content: lines.join("\n") + "\n" });
+    }
+    const mainFile = ir.files.find((f) => f.kind === "main");
+    if (mainFile) {
+      const lines = [];
+      lines.push(`using System;`);
+      lines.push("");
+      lines.push(`// \u7531 BlockForge \u79EF\u6728\u4EE3\u7801\u5DE5\u574A\u751F\u6210`);
+      lines.push(`class Program`);
+      lines.push(`{`);
+      lines.push(`    static void Main()`);
+      lines.push(`    {`);
+      lines.push(...stmts5(mainFile.body, 2));
+      lines.push(`    }`);
+      lines.push(`}`);
+      out.push({ path: "Program.cs", content: lines.join("\n") + "\n" });
+    }
+    return out;
+  }
+
+  // src/generators/index.js
+  var generators2 = {
+    cpp: generators.cpp,
+    java: {
+      id: "java",
+      label: "Java",
+      extensions: [".java"],
+      statusLabel: "\u76EE\u6807\u8BED\u8A00\uFF1AJava (.java)",
+      exportDir: "export/java",
+      generate: generateJava
+    },
+    python: {
+      id: "python",
+      label: "Python",
+      extensions: [".py"],
+      statusLabel: "\u76EE\u6807\u8BED\u8A00\uFF1APython (.py)",
+      exportDir: "export/python",
+      generate: generatePython
+    },
+    javascript: {
+      id: "javascript",
+      label: "JavaScript",
+      extensions: [".js"],
+      statusLabel: "\u76EE\u6807\u8BED\u8A00\uFF1AJavaScript (.js)",
+      exportDir: "export/javascript",
+      generate: generateJavaScript
+    },
+    csharp: {
+      id: "csharp",
+      label: "C#",
+      extensions: [".cs"],
+      statusLabel: "\u76EE\u6807\u8BED\u8A00\uFF1AC# (.cs)",
+      exportDir: "export/csharp",
+      generate: generateCSharp
+    }
+  };
   function getGenerator(id) {
-    return generators[id] || generators.cpp;
+    return generators2[id] || generators2.cpp;
   }
 
   // src/api.js
@@ -24513,7 +25616,9 @@ ${b} to its parent, because: ${a}`);
     }
     if (!res.ok || data && data.ok === false) {
       const msg = data && data.error || `HTTP ${res.status}`;
-      throw new Error(msg);
+      const err = new Error(msg);
+      err.status = res.status;
+      throw err;
     }
     return data;
   }
@@ -24541,7 +25646,18 @@ ${b} to its parent, because: ${a}`);
     },
     async readFile(path) {
       const r = await fetch(`/api/file?path=${encodeURIComponent(path)}`);
-      return handle(r);
+      if (!r.ok) {
+        let msg = `HTTP ${r.status}`;
+        try {
+          const data = JSON.parse(await r.text());
+          if (data && data.error) msg = data.error;
+        } catch {
+        }
+        const err = new Error(msg);
+        err.status = r.status;
+        throw err;
+      }
+      return await r.text();
     },
     async writeFile(path, content) {
       const r = await fetch("/api/file", {
@@ -24642,6 +25758,7 @@ ${b} to its parent, because: ${a}`);
       state.project = { forge: 1, targetLanguage: "cpp", blockMode: "unified" };
       await saveProjectSettings();
     }
+    if (!generators2[state.project.targetLanguage]) state.project.targetLanguage = "cpp";
   }
   async function saveProjectSettings() {
     if (!state.workspaceRoot) return;
@@ -24741,14 +25858,22 @@ ${b} to its parent, because: ${a}`);
       activateTab(rel);
       return;
     }
-    let doc;
+    let text;
     try {
-      const text = await api.readFile(rel);
-      doc = JSON.parse(text);
+      text = await api.readFile(rel);
     } catch (e) {
-      toast("\u6253\u5F00\u6587\u4EF6\u5931\u8D25: " + e.message, "error");
+      toast(e.status === 404 ? `\u6587\u4EF6\u4E0D\u5B58\u5728: ${rel}` : `\u6253\u5F00\u6587\u4EF6\u5931\u8D25: ${e.message}`, "error");
       return;
     }
+    let doc;
+    try {
+      doc = JSON.parse(text);
+    } catch {
+      toast(`\u6587\u4EF6\u5185\u5BB9\u635F\u574F\uFF08JSON \u89E3\u6790\u5931\u8D25\uFF09: ${rel}`, "error");
+      return;
+    }
+    const restored = maybeRestoreAutosave(rel, text);
+    if (restored) doc = restored;
     if (!doc || doc.forge !== 1 || !doc.workspace) {
       toast("\u4E0D\u662F\u6709\u6548\u7684 BlockForge \u79EF\u6728\u6587\u4EF6", "error");
       return;
@@ -24782,6 +25907,7 @@ ${b} to its parent, because: ${a}`);
       name: doc.name || "",
       ws: null,
       dirty: false,
+      autosaveTimer: null,
       panel,
       tab
     };
@@ -24819,6 +25945,7 @@ ${b} to its parent, because: ${a}`);
         renderDirtyMarks();
       }
       schedulePreview();
+      scheduleAutosave(model);
     });
   }
   function isForgeFile(rel) {
@@ -24853,6 +25980,7 @@ ${b} to its parent, because: ${a}`);
     m.ws.dispose();
     m.panel.remove();
     m.tab.remove();
+    clearTimeout(m.autosaveTimer);
     state.files.delete(rel);
     if (state.activeRel === rel) {
       const next = state.files.keys().next();
@@ -24871,6 +25999,73 @@ ${b} to its parent, because: ${a}`);
     }
     $("#status-dirty").textContent = dirtyCount ? `${dirtyCount} \u4E2A\u672A\u4FDD\u5B58\u6587\u4EF6` : "";
   }
+  var AUTOSAVE_PREFIX = "bf.autosave:";
+  var AUTOSAVE_DELAY = 3e3;
+  function autosaveKey(rel) {
+    return `${AUTOSAVE_PREFIX}${state.workspaceRoot || ""}::${rel}`;
+  }
+  function scheduleAutosave(model) {
+    clearTimeout(model.autosaveTimer);
+    model.autosaveTimer = setTimeout(() => writeAutosave(model), AUTOSAVE_DELAY);
+  }
+  function writeAutosave(model) {
+    try {
+      const text = serializeFile(model);
+      localStorage.setItem(autosaveKey(model.rel), JSON.stringify({ ts: Date.now(), text }));
+    } catch {
+    }
+  }
+  function clearAutosave(rel) {
+    try {
+      localStorage.removeItem(autosaveKey(rel));
+    } catch {
+    }
+  }
+  function maybeRestoreAutosave(rel, fileText) {
+    let raw = null;
+    try {
+      raw = localStorage.getItem(autosaveKey(rel));
+    } catch {
+      return null;
+    }
+    if (!raw) return null;
+    let saved = null;
+    try {
+      saved = JSON.parse(raw);
+    } catch {
+    }
+    if (!saved || typeof saved.text !== "string") {
+      clearAutosave(rel);
+      return null;
+    }
+    if (saved.text === fileText) {
+      clearAutosave(rel);
+      return null;
+    }
+    let restored = null;
+    const when = new Date(saved.ts || Date.now()).toLocaleString();
+    if (window.confirm(`\u68C0\u6D4B\u5230 ${when} \u7684\u81EA\u52A8\u4FDD\u5B58\uFF08\u4E0A\u6B21\u672A\u6B63\u5E38\u4FDD\u5B58\uFF09\uFF0C\u662F\u5426\u6062\u590D\uFF1F`)) {
+      try {
+        restored = JSON.parse(saved.text);
+      } catch {
+        restored = null;
+      }
+    }
+    if (!restored) clearAutosave(rel);
+    return restored;
+  }
+  function pruneAutosaves() {
+    try {
+      const keep = `${AUTOSAVE_PREFIX}${state.workspaceRoot || ""}::`;
+      const stale = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith(AUTOSAVE_PREFIX) && !k.startsWith(keep)) stale.push(k);
+      }
+      for (const k of stale) localStorage.removeItem(k);
+    } catch {
+    }
+  }
   function serializeFile(m) {
     return JSON.stringify({
       forge: 1,
@@ -24885,6 +26080,8 @@ ${b} to its parent, because: ${a}`);
     try {
       await api.writeFile(rel, serializeFile(m));
       m.dirty = false;
+      clearTimeout(m.autosaveTimer);
+      clearAutosave(rel);
       renderDirtyMarks();
     } catch (e) {
       toast("\u4FDD\u5B58\u5931\u8D25: " + e.message, "error");
@@ -24895,14 +26092,14 @@ ${b} to its parent, because: ${a}`);
       await saveFile(rel);
     }
   }
-  function seedClassWorkspace(className2) {
+  function seedClassWorkspace(className6) {
     return {
       blocks: {
         blocks: [{
           type: "bf_class",
           x: 30,
           y: 30,
-          fields: { NAME: className2 },
+          fields: { NAME: className6 },
           inputs: {
             FIELDS: { block: { type: "bf_field", fields: { TYPE: "int", NAME: "age" } } },
             METHODS: {
@@ -24914,7 +26111,7 @@ ${b} to its parent, because: ${a}`);
                     block: {
                       type: "bf_print",
                       fields: { NEWLINE: true },
-                      inputs: { VALUE: { shadow: { type: "bf_str", fields: { TEXT: `\u4F60\u597D,\u6211\u662F${className2}` } } } }
+                      inputs: { VALUE: { shadow: { type: "bf_str", fields: { TEXT: `\u4F60\u597D,\u6211\u662F${className6}` } } } }
                     }
                   }
                 }
@@ -24945,9 +26142,9 @@ ${b} to its parent, because: ${a}`);
       }
     };
   }
-  async function createClassFile(className2) {
-    const rel = `${className2}.bfclass.json`;
-    const doc = { forge: 1, kind: "class", name: className2, workspace: seedClassWorkspace(className2) };
+  async function createClassFile(className6) {
+    const rel = `${className6}.bfclass.json`;
+    const doc = { forge: 1, kind: "class", name: className6, workspace: seedClassWorkspace(className6) };
     try {
       await api.writeFile(rel, JSON.stringify(doc, null, 2));
     } catch (e) {
@@ -25038,6 +26235,7 @@ ${b} to its parent, because: ${a}`);
     await refreshTree();
   }
   var previewTimer = null;
+  var MAX_PREVIEW_CHARS = 2e5;
   function schedulePreview() {
     clearTimeout(previewTimer);
     previewTimer = setTimeout(renderPreview, 250);
@@ -25045,7 +26243,8 @@ ${b} to its parent, because: ${a}`);
   async function renderPreview() {
     const box = $("#preview-body");
     const gen = getGenerator(state.project.targetLanguage);
-    $("#preview-target").textContent = gen.label;
+    const langSel = $("#lang-select");
+    if (langSel) langSel.value = gen.id;
     $("#status-lang").textContent = gen.statusLabel;
     const rel = state.activeRel;
     if (!rel || !state.files.has(rel)) {
@@ -25066,20 +26265,28 @@ ${b} to its parent, because: ${a}`);
       box.innerHTML = `<div class="preview-empty">\u751F\u6210\u5931\u8D25: ${escapeHtml(e.message)}</div>`;
       return;
     }
-    box.innerHTML = files.map((f) => `
+    box.innerHTML = files.map((f) => {
+      const truncated = f.content.length > MAX_PREVIEW_CHARS;
+      const shown = truncated ? f.content.slice(0, MAX_PREVIEW_CHARS) : f.content;
+      const note = truncated ? `<div class="preview-empty">\u5185\u5BB9\u8FC7\u957F\uFF0C\u4EC5\u663E\u793A\u524D ${MAX_PREVIEW_CHARS.toLocaleString()} \u4E2A\u5B57\u7B26\uFF08\u5BFC\u51FA\u6587\u4EF6\u4E0D\u53D7\u5F71\u54CD\uFF09</div>` : "";
+      return `
     <div class="code-section">
       <div class="code-filename">${escapeHtml(f.path)}</div>
-      <pre class="code">${highlight(gen.id, f.content)}</pre>
-    </div>`).join("");
+      <pre class="code">${highlight(gen.id, shown)}</pre>
+      ${note}
+    </div>`;
+    }).join("");
   }
   function highlight(lang, code) {
     if (lang !== "cpp") return escapeHtml(code);
-    let out = escapeHtml(code);
-    out = out.replace(/(&quot;[^&]*?&quot;|"[^"\n]*")/g, '<span class="s">$1</span>');
-    out = out.replace(/(\/\/[^\n]*)/g, '<span class="c">$1</span>');
-    out = out.replace(/\b(pragma once|class|public|private|if|else|while|for|return|break|continue|int|long|float|double|bool|void|true|false|std|include)\b/g, '<span class="k">$1</span>');
-    out = out.replace(/\b(\d+(?:\.\d+)?)\b/g, '<span class="n">$1</span>');
-    return out;
+    const out = escapeHtml(code);
+    const re = /(&quot;[^&]*?&quot;)|\/\/[^\n]*|\b(pragma once|class|public|private|if|else|while|for|return|break|continue|int|long|float|double|bool|void|true|false|std|include)\b|\b(\d+(?:\.\d+)?)\b/g;
+    return out.replace(re, (m, str, kw, num) => {
+      if (str) return `<span class="s">${m}</span>`;
+      if (kw) return `<span class="k">${m}</span>`;
+      if (num) return `<span class="n">${m}</span>`;
+      return `<span class="c">${m}</span>`;
+    });
   }
   function escapeHtml(s) {
     return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -25209,6 +26416,7 @@ ${b} to its parent, because: ${a}`);
     state.files.clear();
     state.activeRel = null;
     await loadProjectSettings();
+    pruneAutosaves();
     await refreshTree();
     $("#welcome").classList.remove("hidden");
     updateStatus();
@@ -25218,7 +26426,8 @@ ${b} to its parent, because: ${a}`);
     $("#status-mode").textContent = "\u79EF\u6728\u6A21\u5F0F: " + (state.project.blockMode === "native" ? "\u8BED\u8A00\u79EF\u6728 (C++)" : "\u7EDF\u4E00\u79EF\u6728");
     const gen = getGenerator(state.project.targetLanguage);
     $("#status-lang").textContent = gen.statusLabel;
-    $("#preview-target").textContent = gen.label;
+    const langSel = $("#lang-select");
+    if (langSel) langSel.value = gen.id;
   }
   async function toggleBlockMode() {
     state.project.blockMode = state.project.blockMode === "unified" ? "native" : "unified";
@@ -25373,6 +26582,17 @@ ${b} to its parent, because: ${a}`);
     $("#btn-export").addEventListener("click", exportSource);
     $("#btn-welcome-open").addEventListener("click", openFolderDialog);
     $("#btn-welcome-demo").addEventListener("click", createDemoProject);
+    const langSel = $("#lang-select");
+    if (langSel) {
+      langSel.innerHTML = Object.values(generators2).map((g) => `<option value="${g.id}">${g.label}</option>`).join("");
+      langSel.addEventListener("change", async () => {
+        state.project.targetLanguage = langSel.value;
+        await saveProjectSettings();
+        updateStatus();
+        schedulePreview();
+        toast("\u76EE\u6807\u8BED\u8A00\u5DF2\u5207\u6362\u4E3A " + getGenerator(langSel.value).label, "ok");
+      });
+    }
     document.addEventListener("keydown", (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
         e.preventDefault();

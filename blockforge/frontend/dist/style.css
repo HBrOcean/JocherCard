@@ -184,6 +184,12 @@ body {
   background: #3c5c99; color: #dfe8ff; padding: 1px 8px; border-radius: 8px;
   text-transform: none; letter-spacing: 0; font-size: 11px;
 }
+select.preview-target {
+  border: 1px solid #3c5c99; font: inherit; font-size: 11px; cursor: pointer;
+  padding: 1px 6px; border-radius: 8px; appearance: none;
+}
+select.preview-target:focus { outline: 1px solid #4f8cff; }
+select.preview-target option { background: #252526; color: #d4d4d4; }
 #preview-body { flex: 1; overflow: auto; padding: 10px 12px; background: #1b1b1b; }
 .preview-empty { color: var(--fg-dim); text-align: center; padding: 20px 0; }
 .code-section { margin-bottom: 14px; }
