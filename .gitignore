@@ -1,2 +1,3 @@
 .tools/
 blockforge/dist/
+node_modules/
