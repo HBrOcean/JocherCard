@@ -1,0 +1,44 @@
+{
+  "forge": 1,
+  "kind": "main",
+  "workspace": {
+    "blocks": {
+      "blocks": [
+        {
+          "type": "bf_main",
+          "x": 30,
+          "y": 30,
+          "inputs": {
+            "BODY": {
+              "block": {
+                "type": "bf_declare",
+                "fields": { "TYPE": "int", "NAME": "count" },
+                "inputs": {
+                  "VALUE": { "shadow": { "type": "bf_num", "fields": { "NUM": 3 } } }
+                },
+                "next": {
+                  "block": {
+                    "type": "bf_print",
+                    "fields": { "NEWLINE": true },
+                    "inputs": {
+                      "VALUE": { "block": { "type": "bf_var", "fields": { "NAME": "count" } } }
+                    },
+                    "next": {
+                      "block": {
+                        "type": "bf_print",
+                        "fields": { "NEWLINE": true },
+                        "inputs": {
+                          "VALUE": { "shadow": { "type": "bf_str", "fields": { "TEXT": "hello\tworld" } } }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

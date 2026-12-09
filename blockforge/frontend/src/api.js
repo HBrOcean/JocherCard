@@ -6,7 +6,9 @@ async function handle(res) {
   try { data = text ? JSON.parse(text) : null; } catch { /* non-JSON */ }
   if (!res.ok || (data && data.ok === false)) {
     const msg = (data && data.error) || `HTTP ${res.status}`;
-    throw new Error(msg);
+    const err = new Error(msg);
+    err.status = res.status;
+    throw err;
   }
   return data;
 }
@@ -35,7 +37,17 @@ export const api = {
   },
   async readFile(path) {
     const r = await fetch(`/api/file?path=${encodeURIComponent(path)}`);
-    return handle(r);
+    if (!r.ok) {
+      let msg = `HTTP ${r.status}`;
+      try {
+        const data = JSON.parse(await r.text());
+        if (data && data.error) msg = data.error;
+      } catch { /* 非 JSON 错误体 */ }
+      const err = new Error(msg);
+      err.status = r.status;
+      throw err;
+    }
+    return await r.text();
   },
   async writeFile(path, content) {
     const r = await fetch('/api/file', {

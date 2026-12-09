@@ -3,7 +3,7 @@
 import * as Blockly from 'blockly';
 import * as zhHans from 'blockly/msg/zh-hans';
 import { defineBlocks, buildToolbox } from './blocks.js';
-import { getGenerator } from './generators/cpp.js';
+import { getGenerator, generators } from './generators/index.js';
 import { api } from './api.js';
 
 Blockly.setLocale(zhHans);
@@ -86,6 +86,8 @@ async function loadProjectSettings() {
     state.project = { forge: 1, targetLanguage: 'cpp', blockMode: 'unified' };
     await saveProjectSettings();
   }
+  // 兼容旧配置: 目标语言不可用时回落到 C++
+  if (!generators[state.project.targetLanguage]) state.project.targetLanguage = 'cpp';
 }
 
 async function saveProjectSettings() {
@@ -203,14 +205,22 @@ async function openFile(rel) {
     activateTab(rel);
     return;
   }
-  let doc;
+  let text;
   try {
-    const text = await api.readFile(rel);
-    doc = JSON.parse(text);
+    text = await api.readFile(rel);
   } catch (e) {
-    toast('打开文件失败: ' + e.message, 'error');
+    toast(e.status === 404 ? `文件不存在: ${rel}` : `打开文件失败: ${e.message}`, 'error');
     return;
   }
+  let doc;
+  try {
+    doc = JSON.parse(text);
+  } catch {
+    toast(`文件内容损坏（JSON 解析失败）: ${rel}`, 'error');
+    return;
+  }
+  const restored = maybeRestoreAutosave(rel, text);
+  if (restored) doc = restored;
   if (!doc || doc.forge !== 1 || !doc.workspace) {
     toast('不是有效的 BlockForge 积木文件', 'error');
     return;
@@ -247,6 +257,7 @@ async function openFile(rel) {
     name: doc.name || '',
     ws: null,
     dirty: false,
+    autosaveTimer: null,
     panel,
     tab,
   };
@@ -282,6 +293,7 @@ async function openFile(rel) {
       renderDirtyMarks();
     }
     schedulePreview();
+    scheduleAutosave(model);
   });
 }
 
@@ -319,6 +331,7 @@ async function closeFile(rel) {
   m.ws.dispose();
   m.panel.remove();
   m.tab.remove();
+  clearTimeout(m.autosaveTimer);
   state.files.delete(rel);
   if (state.activeRel === rel) {
     const next = state.files.keys().next();
@@ -339,6 +352,64 @@ function renderDirtyMarks() {
   $('#status-dirty').textContent = dirtyCount ? `${dirtyCount} 个未保存文件` : '';
 }
 
+// ---------- 自动保存(localStorage, 防抖 3s) ----------
+
+const AUTOSAVE_PREFIX = 'bf.autosave:';
+const AUTOSAVE_DELAY = 3000;
+
+function autosaveKey(rel) {
+  return `${AUTOSAVE_PREFIX}${state.workspaceRoot || ''}::${rel}`;
+}
+
+function scheduleAutosave(model) {
+  clearTimeout(model.autosaveTimer);
+  model.autosaveTimer = setTimeout(() => writeAutosave(model), AUTOSAVE_DELAY);
+}
+
+function writeAutosave(model) {
+  try {
+    const text = serializeFile(model);
+    localStorage.setItem(autosaveKey(model.rel), JSON.stringify({ ts: Date.now(), text }));
+  } catch {
+    // 存储配额不足或隐私模式: 静默放弃自动保存, 不影响正常编辑
+  }
+}
+
+function clearAutosave(rel) {
+  try { localStorage.removeItem(autosaveKey(rel)); } catch { /* ignore */ }
+}
+
+/** 打开文件时检查是否有更新的自动保存; 有则询问是否恢复。 */
+function maybeRestoreAutosave(rel, fileText) {
+  let raw = null;
+  try { raw = localStorage.getItem(autosaveKey(rel)); } catch { return null; }
+  if (!raw) return null;
+  let saved = null;
+  try { saved = JSON.parse(raw); } catch { /* 损坏的自动保存 */ }
+  if (!saved || typeof saved.text !== 'string') { clearAutosave(rel); return null; }
+  if (saved.text === fileText) { clearAutosave(rel); return null; }
+  let restored = null;
+  const when = new Date(saved.ts || Date.now()).toLocaleString();
+  if (window.confirm(`检测到 ${when} 的自动保存（上次未正常保存），是否恢复？`)) {
+    try { restored = JSON.parse(saved.text); } catch { restored = null; }
+  }
+  if (!restored) clearAutosave(rel);
+  return restored;
+}
+
+/** 切换工作区时清理其他工作区遗留的自动保存, 避免无限增长。 */
+function pruneAutosaves() {
+  try {
+    const keep = `${AUTOSAVE_PREFIX}${state.workspaceRoot || ''}::`;
+    const stale = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(AUTOSAVE_PREFIX) && !k.startsWith(keep)) stale.push(k);
+    }
+    for (const k of stale) localStorage.removeItem(k);
+  } catch { /* ignore */ }
+}
+
 // ---------- 序列化 / 保存 ----------
 
 function serializeFile(m) {
@@ -356,6 +427,8 @@ async function saveFile(rel) {
   try {
     await api.writeFile(rel, serializeFile(m));
     m.dirty = false;
+    clearTimeout(m.autosaveTimer);
+    clearAutosave(rel);
     renderDirtyMarks();
   } catch (e) {
     toast('保存失败: ' + e.message, 'error');
@@ -524,6 +597,7 @@ async function deleteFileDialog(rel) {
 // ---------- 代码预览 / 生成 ----------
 
 let previewTimer = null;
+const MAX_PREVIEW_CHARS = 200000;
 function schedulePreview() {
   clearTimeout(previewTimer);
   previewTimer = setTimeout(renderPreview, 250);
@@ -532,7 +606,8 @@ function schedulePreview() {
 async function renderPreview() {
   const box = $('#preview-body');
   const gen = getGenerator(state.project.targetLanguage);
-  $('#preview-target').textContent = gen.label;
+  const langSel = $('#lang-select');
+  if (langSel) langSel.value = gen.id;
   $('#status-lang').textContent = gen.statusLabel;
 
   const rel = state.activeRel;
@@ -554,22 +629,32 @@ async function renderPreview() {
     box.innerHTML = `<div class="preview-empty">生成失败: ${escapeHtml(e.message)}</div>`;
     return;
   }
-  box.innerHTML = files.map((f) => `
+  box.innerHTML = files.map((f) => {
+    const truncated = f.content.length > MAX_PREVIEW_CHARS;
+    const shown = truncated ? f.content.slice(0, MAX_PREVIEW_CHARS) : f.content;
+    const note = truncated
+      ? `<div class="preview-empty">内容过长，仅显示前 ${MAX_PREVIEW_CHARS.toLocaleString()} 个字符（导出文件不受影响）</div>`
+      : '';
+    return `
     <div class="code-section">
       <div class="code-filename">${escapeHtml(f.path)}</div>
-      <pre class="code">${highlight(gen.id, f.content)}</pre>
-    </div>`).join('');
+      <pre class="code">${highlight(gen.id, shown)}</pre>
+      ${note}
+    </div>`;
+  }).join('');
 }
 
-// 简易 C++ 高亮
+// 简易 C++ 高亮(单次扫描, 避免关键字替换破坏已插入的标签)
 function highlight(lang, code) {
   if (lang !== 'cpp') return escapeHtml(code);
-  let out = escapeHtml(code);
-  out = out.replace(/(&quot;[^&]*?&quot;|"[^"\n]*")/g, '<span class="s">$1</span>');
-  out = out.replace(/(\/\/[^\n]*)/g, '<span class="c">$1</span>');
-  out = out.replace(/\b(pragma once|class|public|private|if|else|while|for|return|break|continue|int|long|float|double|bool|void|true|false|std|include)\b/g, '<span class="k">$1</span>');
-  out = out.replace(/\b(\d+(?:\.\d+)?)\b/g, '<span class="n">$1</span>');
-  return out;
+  const out = escapeHtml(code);
+  const re = /(&quot;[^&]*?&quot;)|\/\/[^\n]*|\b(pragma once|class|public|private|if|else|while|for|return|break|continue|int|long|float|double|bool|void|true|false|std|include)\b|\b(\d+(?:\.\d+)?)\b/g;
+  return out.replace(re, (m, str, kw, num) => {
+    if (str) return `<span class="s">${m}</span>`;
+    if (kw) return `<span class="k">${m}</span>`;
+    if (num) return `<span class="n">${m}</span>`;
+    return `<span class="c">${m}</span>`; // 行注释
+  });
 }
 
 function escapeHtml(s) {
@@ -721,6 +806,7 @@ async function onWorkspaceOpened(rootPath) {
   state.activeRel = null;
 
   await loadProjectSettings();
+  pruneAutosaves();
   await refreshTree();
   $('#welcome').classList.remove('hidden');
   updateStatus();
@@ -731,7 +817,8 @@ function updateStatus() {
   $('#status-mode').textContent = '积木模式: ' + (state.project.blockMode === 'native' ? '语言积木 (C++)' : '统一积木');
   const gen = getGenerator(state.project.targetLanguage);
   $('#status-lang').textContent = gen.statusLabel;
-  $('#preview-target').textContent = gen.label;
+  const langSel = $('#lang-select');
+  if (langSel) langSel.value = gen.id;
 }
 
 // ---------- 模式切换(统一积木 / 语言积木) ----------
@@ -889,6 +976,20 @@ function bindUi() {
   $('#btn-export').addEventListener('click', exportSource);
   $('#btn-welcome-open').addEventListener('click', openFolderDialog);
   $('#btn-welcome-demo').addEventListener('click', createDemoProject);
+
+  // 目标语言下拉
+  const langSel = $('#lang-select');
+  if (langSel) {
+    langSel.innerHTML = Object.values(generators)
+      .map((g) => `<option value="${g.id}">${g.label}</option>`).join('');
+    langSel.addEventListener('change', async () => {
+      state.project.targetLanguage = langSel.value;
+      await saveProjectSettings();
+      updateStatus();
+      schedulePreview();
+      toast('目标语言已切换为 ' + getGenerator(langSel.value).label, 'ok');
+    });
+  }
 
   // 键盘快捷键
   document.addEventListener('keydown', (e) => {

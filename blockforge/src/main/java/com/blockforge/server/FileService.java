@@ -19,6 +19,22 @@ import java.util.Properties;
 public final class FileService {
 
     private static final int MAX_TREE_DEPTH = 12;
+    /** 文本文件打开上限: 超过则拒绝(预览/编辑保护)。 */
+    private static final long MAX_TEXT_BYTES = 2L * 1024 * 1024;
+    /** 写入上限: 防止异常内容写爆磁盘。 */
+    private static final long MAX_WRITE_BYTES = 8L * 1024 * 1024;
+    /** 二进制嗅探字节数。 */
+    private static final int BINARY_SNIFF = 8192;
+
+    /** 文件超过文本上限。 */
+    public static final class TooLargeException extends IOException {
+        public TooLargeException(String msg) { super(msg); }
+    }
+
+    /** 内容疑似二进制, 不能按文本打开。 */
+    public static final class BinaryFileException extends IOException {
+        public BinaryFileException(String msg) { super(msg); }
+    }
 
     private volatile Path workspace; // null until a folder is opened
     private final Path configFile;
@@ -136,15 +152,40 @@ public final class FileService {
 
     public String readFile(String rel) throws IOException {
         Path p = resolveInWorkspace(rel);
-        if (!Files.exists(p)) throw new IOException("文件不存在: " + rel);
+        if (!Files.exists(p)) throw new java.nio.file.NoSuchFileException(rel);
+        if (!Files.isRegularFile(p)) throw new IOException("不是普通文件: " + rel);
+        long size = Files.size(p);
+        if (size > MAX_TEXT_BYTES) {
+            throw new TooLargeException("文件过大(" + Math.round(size / 1024.0) + " KB)，超过 2 MB 上限: " + rel);
+        }
+        if (looksBinary(p)) {
+            throw new BinaryFileException("二进制文件无法以文本打开: " + rel);
+        }
         return Files.readString(p, StandardCharsets.UTF_8);
+    }
+
+    /** 读前 8KB 检测 NUL 字节, 判断是否二进制文件。 */
+    private boolean looksBinary(Path p) throws IOException {
+        byte[] buf = new byte[BINARY_SNIFF];
+        try (var in = Files.newInputStream(p)) {
+            int n = in.readNBytes(buf, 0, BINARY_SNIFF);
+            for (int i = 0; i < n; i++) {
+                if (buf[i] == 0) return true;
+            }
+        }
+        return false;
     }
 
     public Path writeFile(String rel, String content) throws IOException {
         if (rel == null || rel.isBlank()) throw new IOException("路径不能为空");
+        String text = content == null ? "" : content;
+        long size = text.getBytes(StandardCharsets.UTF_8).length;
+        if (size > MAX_WRITE_BYTES) {
+            throw new TooLargeException("内容过大(" + Math.round(size / 1024.0) + " KB)，超过 8 MB 上限: " + rel);
+        }
         Path p = resolveInWorkspace(rel);
         Files.createDirectories(p.getParent());
-        Files.writeString(p, content == null ? "" : content, StandardCharsets.UTF_8);
+        Files.writeString(p, text, StandardCharsets.UTF_8);
         return p;
     }
 

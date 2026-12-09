@@ -1,0 +1,71 @@
+{
+  "forge": 1,
+  "kind": "main",
+  "workspace": {
+    "blocks": {
+      "blocks": [
+        {
+          "type": "bf_main",
+          "x": 30,
+          "y": 30,
+          "inputs": {
+            "BODY": {
+              "block": {
+                "type": "bf_declare",
+                "fields": {
+                  "TYPE": "Dog",
+                  "NAME": "dog"
+                },
+                "next": {
+                  "block": {
+                    "type": "bf_call_stmt",
+                    "fields": {
+                      "CALLEE": "dog.greet",
+                      "ARGS": ""
+                    },
+                    "next": {
+                      "block": {
+                        "type": "bf_for",
+                        "fields": {
+                          "VAR": "i"
+                        },
+                        "inputs": {
+                          "COUNT": {
+                            "shadow": {
+                              "type": "bf_num",
+                              "fields": {
+                                "NUM": 3
+                              }
+                            }
+                          },
+                          "DO": {
+                            "block": {
+                              "type": "bf_print",
+                              "fields": {
+                                "NEWLINE": true
+                              },
+                              "inputs": {
+                                "VALUE": {
+                                  "block": {
+                                    "type": "bf_var",
+                                    "fields": {
+                                      "NAME": "i"
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

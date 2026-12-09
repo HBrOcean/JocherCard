@@ -1,0 +1,59 @@
+{
+  "forge": 1,
+  "kind": "class",
+  "name": "Dog",
+  "workspace": {
+    "blocks": {
+      "blocks": [
+        {
+          "type": "bf_class",
+          "x": 30,
+          "y": 30,
+          "fields": {
+            "NAME": "Dog"
+          },
+          "inputs": {
+            "FIELDS": {
+              "block": {
+                "type": "bf_field",
+                "fields": {
+                  "TYPE": "int",
+                  "NAME": "age"
+                }
+              }
+            },
+            "METHODS": {
+              "block": {
+                "type": "bf_method",
+                "fields": {
+                  "RET": "void",
+                  "NAME": "greet"
+                },
+                "inputs": {
+                  "BODY": {
+                    "block": {
+                      "type": "bf_print",
+                      "fields": {
+                        "NEWLINE": true
+                      },
+                      "inputs": {
+                        "VALUE": {
+                          "shadow": {
+                            "type": "bf_str",
+                            "fields": {
+                              "TEXT": "你好,我是Dog"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

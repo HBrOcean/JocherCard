@@ -52,6 +52,13 @@ public final class ApiServer {
             }
         } catch (JsonParseException e) {
             sendJson(ex, 400, Map.of("ok", false, "error", "请求体不是合法 JSON"));
+        } catch (FileService.TooLargeException e) {
+            sendJson(ex, 413, Map.of("ok", false, "error", e.getMessage()));
+        } catch (FileService.BinaryFileException e) {
+            sendJson(ex, 415, Map.of("ok", false, "error", e.getMessage()));
+        } catch (java.nio.file.NoSuchFileException e) {
+            String name = e.getMessage() == null ? "" : e.getMessage();
+            sendJson(ex, 404, Map.of("ok", false, "error", "文件不存在: " + name));
         } catch (Exception e) {
             String msg = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
             sendJson(ex, 500, Map.of("ok", false, "error", msg));
