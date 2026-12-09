@@ -35,21 +35,30 @@ jobs:
 
       - name: Install frontend dependencies
         working-directory: blockforge/frontend
+        run: npm ci --no-audit --no-fund --include=optional
+
+      - name: Diagnose Node/esbuild environment
+        working-directory: blockforge/frontend
+        continue-on-error: true
         run: |
-          npm ci --no-audit --no-fund
           echo "platform: $(node -p 'process.platform + " " + process.arch')"
-          # 兜底：部分镜像/平台的 optionalDependencies 可能未安装，显式补齐当前平台二进制
-          if ! node -e "require.resolve('@esbuild/linux-x64/bin/esbuild')"; then
-            echo "esbuild 平台二进制缺失，显式补装"
-            npm install --no-save --no-audit --no-fund esbuild@0.24.2
-          fi
-          node node_modules/esbuild/bin/esbuild --version
+          ls -la node_modules/@esbuild || true
+          node -e "try{console.log('resolved:', require.resolve('@esbuild/linux-x64/bin/esbuild'))}catch(e){console.log('resolve error:', e.message)}" || true
+          node node_modules/esbuild/bin/esbuild --version || true
 
       - name: Build frontend with esbuild
         working-directory: blockforge/frontend
         run: |
-          ./node_modules/.bin/esbuild src/main.js \
-            --bundle --sourcemap --outfile=dist/app.js --log-level=info
+          ESB=./node_modules/.bin/esbuild
+          if ! "$ESB" --version >/dev/null 2>&1; then
+            echo "esbuild 不可用，回退到直接下载 linux-x64 二进制"
+            mkdir -p /tmp/esb
+            curl -fsSL -o /tmp/esb/esbuild.tgz https://registry.npmjs.org/@esbuild/linux-x64/-/linux-x64-0.24.2.tgz
+            tar -xzf /tmp/esb/esbuild.tgz -C /tmp/esb
+            chmod +x /tmp/esb/package/bin/esbuild
+            ESB=/tmp/esb/package/bin/esbuild
+          fi
+          "$ESB" src/main.js --bundle --sourcemap --outfile=dist/app.js --log-level=info
           cp src/index.html dist/index.html
           cp src/style.css dist/style.css
 
