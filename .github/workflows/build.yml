@@ -35,12 +35,20 @@ jobs:
 
       - name: Install frontend dependencies
         working-directory: blockforge/frontend
-        run: npm ci --no-audit --no-fund
+        run: |
+          npm ci --no-audit --no-fund
+          echo "platform: $(node -p 'process.platform + " " + process.arch')"
+          # 兜底：部分镜像/平台的 optionalDependencies 可能未安装，显式补齐当前平台二进制
+          if ! node -e "require.resolve('@esbuild/linux-x64/bin/esbuild')"; then
+            echo "esbuild 平台二进制缺失，显式补装"
+            npm install --no-save --no-audit --no-fund esbuild@0.24.2
+          fi
+          node node_modules/esbuild/bin/esbuild --version
 
       - name: Build frontend with esbuild
         working-directory: blockforge/frontend
         run: |
-          node node_modules/esbuild/bin/esbuild src/main.js \
+          ./node_modules/.bin/esbuild src/main.js \
             --bundle --sourcemap --outfile=dist/app.js --log-level=info
           cp src/index.html dist/index.html
           cp src/style.css dist/style.css
