@@ -1,3 +1,8 @@
 .tools/
-blockforge/dist/
+jochercard/dist/
+jochercard/target/
+jochercard/frontend/dist/
+jochercard/.tools-jp-temp/
 node_modules/
+*.log
+生成项目Code_Wiki文档.zip

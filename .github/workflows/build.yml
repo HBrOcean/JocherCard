@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: blockforge
+        working-directory: jochercard
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -27,18 +27,18 @@ jobs:
         with:
           node-version: '20'
           cache: npm
-          cache-dependency-path: blockforge/frontend/package-lock.json
+          cache-dependency-path: jochercard/frontend/package-lock.json
 
       - name: Use public npm registry
-        working-directory: blockforge/frontend
+        working-directory: jochercard/frontend
         run: npm config set registry https://registry.npmjs.org/
 
       - name: Install frontend dependencies
-        working-directory: blockforge/frontend
+        working-directory: jochercard/frontend
         run: npm ci --no-audit --no-fund --include=optional
 
       - name: Diagnose Node/esbuild environment
-        working-directory: blockforge/frontend
+        working-directory: jochercard/frontend
         continue-on-error: true
         run: |
           echo "platform: $(node -p 'process.platform + " " + process.arch')"
@@ -47,7 +47,7 @@ jobs:
           node node_modules/esbuild/bin/esbuild --version || true
 
       - name: Build frontend with esbuild
-        working-directory: blockforge/frontend
+        working-directory: jochercard/frontend
         run: |
           ESB=./node_modules/.bin/esbuild
           if ! "$ESB" --version >/dev/null 2>&1; then
@@ -78,19 +78,19 @@ jobs:
       - name: Package jar
         run: |
           mkdir -p target
-          printf 'Manifest-Version: 1.0\nMain-Class: com.blockforge.Main\n\n' > target/MANIFEST.MF
-          rm -f target/blockforge.jar
-          jar cfm target/blockforge.jar target/MANIFEST.MF -C target/classes .
+          printf 'Manifest-Version: 1.0\nMain-Class: com.jochercard.Main\n\n' > target/MANIFEST.MF
+          rm -f target/jochercard.jar
+          jar cfm target/jochercard.jar target/MANIFEST.MF -C target/classes .
 
       - name: Run generator tests
-        working-directory: blockforge/frontend
-        run: node --test test/generator.test.mjs
+        working-directory: jochercard/frontend
+        run: node --test test/generator.test.mjs test/history.test.mjs test/config.test.mjs
 
       - name: Upload jar
         uses: actions/upload-artifact@v4
         with:
-          name: blockforge-jar
-          path: blockforge/target/blockforge.jar
+          name: jochercard-jar
+          path: jochercard/target/jochercard.jar
           if-no-files-found: error
 
   compile-check:
@@ -98,7 +98,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: blockforge/frontend
+        working-directory: jochercard/frontend
     steps:
       - name: Checkout
         uses: actions/checkout@v4

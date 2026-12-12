@@ -1,0 +1,124 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  package-windows:
+    name: Package Windows app (jpackage)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: jochercard
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Determine version
+        run: |
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME.StartsWith('v')) {
+            $v = $env:GITHUB_REF_NAME.Substring(1)
+          } else {
+            $v = (Get-Content frontend/package.json -Raw | ConvertFrom-Json).version
+          }
+          "VERSION=$v" >> $env:GITHUB_ENV
+          Write-Host "VERSION=$v"
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: jochercard/frontend/package-lock.json
+
+      - name: Use public npm registry
+        working-directory: jochercard/frontend
+        run: npm config set registry https://registry.npmjs.org/
+
+      - name: Install frontend dependencies
+        working-directory: jochercard/frontend
+        run: npm ci --no-audit --no-fund --include=optional
+
+      - name: Build frontend with esbuild
+        working-directory: jochercard/frontend
+        run: |
+          node node_modules/esbuild/bin/esbuild src/main.js --bundle --sourcemap --outfile=dist/app.js --log-level=info
+          Copy-Item src/index.html dist/index.html -Force
+          Copy-Item src/style.css dist/style.css -Force
+
+      - name: Compile Java backend
+        run: |
+          if (Test-Path target/classes) { Remove-Item target/classes -Recurse -Force }
+          New-Item -ItemType Directory -Path target/classes -Force | Out-Null
+          $src = Get-ChildItem src/main/java -Recurse -Filter '*.java' | Select-Object -ExpandProperty FullName
+          javac --release 21 -encoding UTF-8 -d target/classes $src
+
+      - name: Copy web assets into classes
+        run: |
+          New-Item -ItemType Directory -Path target/classes/web -Force | Out-Null
+          Copy-Item frontend/dist/* -Destination target/classes/web -Recurse -Force
+
+      - name: Package jar
+        run: |
+          New-Item -ItemType Directory -Path target -Force | Out-Null
+          Set-Content -Path target/MANIFEST.MF -Encoding ASCII -Value @('Manifest-Version: 1.0', 'Main-Class: com.jochercard.Main', '')
+          if (Test-Path target/jochercard.jar) { Remove-Item target/jochercard.jar -Force }
+          jar cfm target/jochercard.jar target/MANIFEST.MF -C target/classes .
+
+      - name: Package Windows app-image (jpackage)
+        run: |
+          $pkg = Join-Path (Get-Location) 'target/pkg'
+          if (Test-Path $pkg) { Remove-Item $pkg -Recurse -Force }
+          New-Item -ItemType Directory -Path $pkg -Force | Out-Null
+          Copy-Item target/jochercard.jar -Destination $pkg
+          $dest = Join-Path (Get-Location) 'dist'
+          if (Test-Path (Join-Path $dest 'JocherCard')) { Remove-Item (Join-Path $dest 'JocherCard') -Recurse -Force }
+          New-Item -ItemType Directory -Path $dest -Force | Out-Null
+          jpackage --type app-image --name JocherCard --input $pkg --main-jar jochercard.jar --dest $dest --win-console --app-version $env:VERSION --vendor JocherCard
+          if ($LASTEXITCODE -ne 0) { throw "jpackage 打包失败 (exit $LASTEXITCODE)" }
+
+      - name: Zip portable app
+        run: |
+          Compress-Archive -Path dist/JocherCard -DestinationPath "dist/JocherCard-$($env:VERSION)-windows-x64.zip" -Force
+          Get-ChildItem dist | Format-Table Name, Length
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: jochercard-windows-${{ env.VERSION }}
+          path: |
+            jochercard/dist/JocherCard-${{ env.VERSION }}-windows-x64.zip
+            jochercard/target/jochercard.jar
+          if-no-files-found: error
+
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: JocherCard ${{ github.ref_name }}
+          body: |
+            JocherCard ${{ github.ref_name }}
+
+            ## 下载
+            - **JocherCard-${{ env.VERSION }}-windows-x64.zip** — Windows 便携版：解压后双击 `JocherCard/JocherCard.exe` 即可运行，自包含 JRE，无需安装 Java。
+            - **jochercard.jar** — 跨平台版本：需要 Java 21+，运行 `java -jar jochercard.jar`（可选 `--port 18321`、`--workspace 目录`）。
+
+            启动后会自动打开浏览器，进入本地 Blockly 可视化编程界面。
+          files: |
+            jochercard/dist/JocherCard-${{ env.VERSION }}-windows-x64.zip
+            jochercard/target/jochercard.jar
+          generate_release_notes: true
